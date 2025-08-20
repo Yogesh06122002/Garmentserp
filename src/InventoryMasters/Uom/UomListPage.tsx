@@ -1,0 +1,344 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { UomService, IUomList } from "./UomService";
+import {
+  Button,
+  Container,
+  IconButton,
+  Tooltip,
+} from "@mui/material";
+import { Edit, Delete, Download, PictureAsPdf } from "@mui/icons-material";
+import { SearchInput } from "../../components/SearchInput";
+import { useNavigate } from "react-router-dom";
+import { useMessageBox } from "../../components/MessageBox";
+import { useSnackBar } from "../../components/SnackBarContext";
+import EditDeleteConfirmDialog from "../../components/EditDeleteConfirmDialog";
+import {
+  ColumnChooser,
+  ColumnDirective,
+  ColumnsDirective,
+  ExcelExport,
+  Filter,
+  FilterSettingsModel,
+  GridComponent,
+  Group,
+  Inject,
+  Page,
+  PdfExport,
+  PdfExportProperties,
+  Reorder,
+  Resize,
+  Search,
+  Sort,
+  Toolbar,
+} from "@syncfusion/ej2-react-grids";
+import { ListTemplate } from "../../templates/ListTemplate";
+
+const UomListPage = () => {
+  const [uoms, setUoms] = useState<IUomList[]>([]);
+  const [isModelOpen, setIsModelOpen] = useState<boolean>(false);
+  const [uomData, setUomData] = useState<IUomList | null>(null);
+
+  const gridRef = useRef<GridComponent | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const navigate = useNavigate();
+  const { showMessageBox } = useMessageBox();
+  const { showAlert } = useSnackBar();
+
+  const getUom = useCallback(() => {
+    gridRef.current?.showSpinner();
+    UomService.getList()
+      .then((res) => {
+        setUoms(res.data);
+      })
+      .finally(() => {
+        gridRef.current?.hideSpinner();
+      });
+  }, []);
+
+  useEffect(() => {
+    getUom();
+  }, [getUom]);
+
+  const handleEditClick = (row: IUomList) => {
+    navigate(`/inventory-masters/uom/${row.uomID}`);
+  };
+
+  const handleDeleteClick = (row: IUomList) => {
+    setUomData(row);
+    setIsModelOpen(true);
+  };
+
+  const handleDelete = (reason: string) => {
+    if (uomData !== null) {
+      UomService.deleteUom(uomData?.uomID ?? 0, reason)
+        .then(() => {
+          setIsModelOpen(false);
+          showMessageBox(
+            "Success",
+            `Uom "${uomData?.uom}" Deleted  successfully!`,
+            "success",
+            getUom
+          );
+        })
+        .catch((reason) => {
+          if (reason.validationErrors) {
+            const errorMessage = reason.validationErrors
+              .map(
+                (err: any, index: number) => `${index + 1}:${err.errorMessage}`
+              )
+              .join("\n");
+            showMessageBox("Error", `${errorMessage}`, "error");
+          } else {
+            showAlert(reason.toString(), "error");
+          }
+        });
+    }
+  };
+
+  const onKeyPressed = (args: any) => {
+    if (args.keyCode === 13) {
+      const grid = gridRef.current;
+      if (!grid) return;
+      const selectedRowData = grid.getSelectedRecords()[0] as IUomList;
+      if (selectedRowData) {
+        handleEditClick(selectedRowData);
+      }
+    }
+  };
+
+  const FilterOptions: FilterSettingsModel = {
+    type: "Excel",
+  };
+  const toolbarOptions: any[] = [
+    {
+      template: () => (
+        <SearchInput
+          onChange={(value) => {
+            if (gridRef.current) {
+              gridRef.current.search(value);
+            }
+          }}
+          inputRef={searchInputRef}
+        />
+      ),
+      id: "custom_search",
+      align: "left",
+    },
+    "ColumnChooser",
+    {
+      template: () => (
+        <Tooltip title={"Excel Export"} arrow>
+          <IconButton
+            onClick={() => {
+              if (gridRef.current) {
+                gridRef.current.excelExport();
+              }
+            }}
+          >
+            <Download />
+          </IconButton>
+        </Tooltip>
+      ),
+      id: "excel_export",
+      align: "right",
+    },
+    {
+      template: () => (
+        <Tooltip title={"PDF Export"} arrow>
+          <IconButton
+            onClick={() => {
+              if (gridRef.current) {
+                const exportProperties: PdfExportProperties = {
+                  footer: {
+                    contents: [
+                      {
+                        format: "Page {$current} of {$total}",
+                        pageNumberType: "Arabic",
+                        position: { x: 0, y: 25 },
+                        style: {
+                          fontSize: 15,
+                          textBrushColor: "#4169e1",
+                          hAlign: "Center",
+                        },
+                        type: "PageNumber",
+                      },
+                      {
+                        type: "Line",
+                        style: {
+                          penColor: "#000080",
+                          penSize: 2,
+                          dashStyle: "Dot",
+                        },
+                        points: { x1: 0, y1: 4, x2: 685, y2: 4 },
+                      },
+                    ],
+                    fromBottom: 0,
+                    height: 150,
+                  },
+                  header: {
+                    contents: [
+                      {
+                        type: "Text",
+                        value: "Uom Master - (Detail)",
+                        position: { x: 200, y: 10 },
+                        style: { textBrushColor: "#000000", fontSize: 20 },
+                      },
+                    ],
+                    fromTop: 0,
+                    height: 100,
+                  },
+                };
+                gridRef.current.pdfExport(exportProperties);
+              }
+            }}
+          >
+            <PictureAsPdf />
+          </IconButton>
+        </Tooltip>
+      ),
+      id: "pdf_export",
+      align: "right",
+    },
+  ];
+
+  const actionTemplate = (params: any) => {
+    return (
+      <>
+        <Tooltip title="Click to Edit" arrow>
+          <Button
+            variant="contained"
+            sx={{
+              minWidth: "30px",
+              width: "30px",
+              borderRadius: "20px",
+            }}
+            size="small"
+            onClick={() => handleEditClick(params)}
+          >
+            <Edit fontSize="small" />
+          </Button>
+        </Tooltip>
+        <Tooltip title="Click to Delete" arrow>
+          <Button
+            variant="contained"
+            sx={{
+              minWidth: "30px",
+              width: "30px",
+              borderRadius: "20px",
+              ml: 1,
+            }}
+            color="secondary"
+            size="small"
+            onClick={() => handleDeleteClick(params)}
+          >
+            <Delete fontSize="small" />
+          </Button>
+        </Tooltip>
+      </>
+    );
+  };
+
+  return (
+    <React.Fragment>
+      <Container maxWidth="lg">
+        <ListTemplate
+          avatar="UM"
+          title="Uom Master - (Detail)"
+          onCreateClick={() => {
+            navigate("/inventory-masters/uom");
+          }}
+          onRefreshClick={getUom}
+          onSearchFocus={() => searchInputRef.current?.focus()}
+        >
+          <GridComponent
+            ref={gridRef}
+            loadingIndicator={{ indicatorType: "Spinner" }}
+            id="Grid"
+            rowHeight={33}
+            gridLines="Both"
+            keyPressed={onKeyPressed}
+            recordDoubleClick={(args) => handleEditClick(args.rowData)}
+            enableStickyHeader={true}
+            dataSource={uoms}
+            toolbar={toolbarOptions}
+            allowExcelExport={true}
+            allowPdfExport={true}
+            allowSorting={true}
+            allowResizing={true}
+            allowFiltering={true}
+            showColumnChooser={true}
+            allowReordering={true}
+            allowPaging={true}
+            allowTextWrap={true}
+            allowGrouping={true}
+            pageSettings={{ pageSize: 100 }}
+            filterSettings={FilterOptions}
+            height={"calc(100vh - 350px)"}
+          >
+            <ColumnsDirective>
+              <ColumnDirective
+                field="uom"
+                headerText="Uom Name"
+                minWidth="300"
+                textAlign="Left"
+              />
+              <ColumnDirective
+                field="uomDescr"
+                headerText="Uom Description"
+                minWidth="200"
+                textAlign="Left"
+              />
+              <ColumnDirective
+                field="noOfDec"
+                headerText="No Of Dec"
+                minWidth="300"
+                textAlign="Left"
+              />
+              <ColumnDirective
+                field="isActive"
+                headerText="Is Active"
+                minWidth="100"
+                textAlign="Center"
+                type="boolean"
+                displayAsCheckBox={true}
+              />
+              <ColumnDirective
+                headerText="Actions"
+                minWidth="150"
+                template={actionTemplate}
+                textAlign="Center"
+              />
+            </ColumnsDirective>
+            <Inject
+              services={[
+                Search,
+                Toolbar,
+                Page,
+                Filter,
+                Sort,
+                Group,
+                Resize,
+                Reorder,
+                ColumnChooser,
+                PdfExport,
+                ExcelExport,
+              ]}
+            />
+          </GridComponent>
+        </ListTemplate>
+      </Container>
+      <EditDeleteConfirmDialog
+        open={isModelOpen}
+        onClose={() => setIsModelOpen(false)}
+        onConfirm={handleDelete}
+        headerTitle="Confirm Delete"
+        question="Are you sure you want to delete this Uom?"
+        isEdit={false}
+      />
+    </React.Fragment>
+  );
+};
+
+export default UomListPage;
